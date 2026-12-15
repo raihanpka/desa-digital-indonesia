@@ -26,7 +26,7 @@ async function chatLlamaCpp(baseUrl: string, model: string | undefined, messages
   const res = await fetch(`${baseUrl.replace(/\/$/, "")}/v1/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: model || "local", messages, temperature: 0 }),
+    body: JSON.stringify({ model: model || "local", messages, temperature: 0, max_tokens: parseInt(process.env.GENERATOR_MAX_TOKENS || "256", 10) }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`llama-server HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
