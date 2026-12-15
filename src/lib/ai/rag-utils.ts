@@ -41,7 +41,7 @@ export type SearchResult = {
 // Role permission matrix
 // Mendefinisikan dengan jelas apa yang boleh diakses tiap role.
 
-const ROLE_ALLOWED_COLLECTIONS: Record<UserRole, string[]> = {
+export const ROLE_ALLOWED_COLLECTIONS: Record<UserRole, string[]> = {
   admin: ["innovations", "villages", "innovators", "claimInnovations"],
   kementerian: ["innovations", "villages", "innovators"],
   innovator: ["innovations", "villages", "innovators"],

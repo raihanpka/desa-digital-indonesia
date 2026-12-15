@@ -12,7 +12,9 @@
     "ingest:database": "tsx src/scripts/ingest-database.ts",
     "promote:staging": "tsx src/scripts/promote-staging.ts",
     "seed:mock": "tsx src/scripts/seed-mock-data.ts",
-    "smoke:search": "tsx src/scripts/smoke-search.ts"
+    "smoke:search": "tsx src/scripts/smoke-search.ts",
+    "eval:freeze": "tsx src/scripts/eval-freeze.ts",
+    "eval:gate": "tsx src/scripts/run-gate.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.15",
