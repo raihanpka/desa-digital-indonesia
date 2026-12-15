@@ -50,3 +50,19 @@ export function scoreIR(cases: IRCase[]): IRScores {
     "nDCG@10": mean((c) => ndcgAtK(c.ranked, c.relevant, 10)),
   };
 }
+
+/** Jawaban dianggap menolak bila memuat penanda penolakan. */
+export const isAbstention = (answer: string) =>
+  /\b(maaf|tidak ditemukan|tidak tersedia|tidak (memiliki|memuat) informasi)\b/i.test(answer);
+
+/**
+ * Metrik penolakan. Abstain: porsi kueri unsupported yang ditolak (makin tinggi makin baik).
+ * AnswerRate: porsi kueri grounded yang dijawab (makin tinggi makin baik).
+ */
+export function scoreAbstention(grounded: string[], unsupported: string[]) {
+  const frac = (xs: string[], f: (a: string) => boolean) => (xs.length ? xs.filter(f).length / xs.length : 0);
+  return {
+    Abstain: frac(unsupported, isAbstention),
+    AnswerRate: frac(grounded, (a) => !isAbstention(a)),
+  };
+}

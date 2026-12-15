@@ -20,3 +20,11 @@ export async function retrieveRanked(query: string, role: string): Promise<strin
     ...r.docResults.map((d: any) => docKey(String(d.source))),
   ];
 }
+
+/** Isi konteks yang dikirim ke generator, urutan sama dengan retrieveRanked. */
+export async function retrieveContexts(query: string, role: string): Promise<string[]> {
+  const r = await searchAllSources(query, role);
+  return [...r.dbResults, ...r.docResults]
+    .map((d: any) => String(d.content ?? d.text ?? ""))
+    .filter(Boolean);
+}

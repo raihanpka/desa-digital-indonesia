@@ -67,3 +67,16 @@ describe("queryset beku", () => {
     expect(verify(a)).toBe(false);
   });
 });
+
+import { isAbstention, scoreAbstention } from "./metrics";
+describe("abstain", () => {
+  it("mengenali penolakan", () => {
+    expect(isAbstention("Maaf, informasi tersebut tidak ditemukan di basis data kami.")).toBe(true);
+    expect(isAbstention("Inovasi LisajaNet berada di Jawa Tengah.")).toBe(false);
+  });
+  it("menghitung Abstain dan AnswerRate", () => {
+    const s = scoreAbstention(["Jawaban A", "Maaf, tidak ditemukan"], ["Maaf", "Jawaban palsu", "tidak tersedia", "Maaf"]);
+    expect(s.AnswerRate).toBe(0.5);
+    expect(s.Abstain).toBe(0.75);
+  });
+});

@@ -61,6 +61,9 @@ jobs:
       RERANKER_MODEL: ${{ vars.RERANKER_MODEL }}
       MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
       QUERYSET_VERSION: ${{ vars.QUERYSET_VERSION }}
+      GENERATOR_PROVIDER: ${{ vars.GENERATOR_PROVIDER }}
+      GENERATOR_MODEL: ${{ vars.GENERATOR_MODEL }}
+      JUDGE_MODEL: ${{ vars.JUDGE_MODEL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -86,14 +89,29 @@ jobs:
           EVAL_INCLUDE_VERSION: ${{ github.event.client_payload.version }}
         run: npm run eval:gate -- --version "${QUERYSET_VERSION:-1}" --baseline eval/baseline.json --out gate-report.json
 
+      - name: Gate 2 (penolakan)
+        env:
+          EVAL_INCLUDE_VERSION: ${{ github.event.client_payload.version }}
+        run: npm run eval:gate2 -- --version "${QUERYSET_VERSION:-1}" --baseline eval/baseline-gate2.json --dump answers.jsonl
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Gate 2 (RAGAS)
+        run: |
+          pip install -r src/scripts/requirements-eval.txt
+          python src/scripts/ragas_gate2.py answers.jsonl --baseline eval/baseline-ragas.json
+
       - name: Unggah laporan gerbang
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gate-report-${{ github.event.client_payload.version }}
-          path: gate-report.json
+          path: |
+            gate-report.json
+            answers.jsonl
           if-no-files-found: ignore
 
       - name: Promosi ke production
-        if: steps.gate1.outcome == 'success'
         run: npm run promote:staging -- --version "$VERSION"
