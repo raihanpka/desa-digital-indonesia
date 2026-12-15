@@ -53,3 +53,11 @@ describe("loadAIConfig untuk penyedia tiruan", () => {
     );
   });
 });
+
+import { stripThink } from "./generate";
+describe("stripThink", () => {
+  it("membuang blok penalaran", () => {
+    expect(stripThink("<think>mikir\nlama</think>\nJawaban akhir")).toBe("Jawaban akhir");
+    expect(stripThink("Tanpa blok")).toBe("Tanpa blok");
+  });
+});
