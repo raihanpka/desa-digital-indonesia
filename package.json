@@ -14,7 +14,8 @@
     "seed:mock": "tsx src/scripts/seed-mock-data.ts",
     "smoke:search": "tsx src/scripts/smoke-search.ts",
     "eval:freeze": "tsx src/scripts/eval-freeze.ts",
-    "eval:gate": "tsx src/scripts/run-gate.ts"
+    "eval:gate": "tsx src/scripts/run-gate.ts",
+    "eval:pool": "tsx src/scripts/eval-pool.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.15",

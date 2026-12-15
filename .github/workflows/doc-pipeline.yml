@@ -45,8 +45,55 @@ jobs:
       - name: Unit tests
         run: npx jest src/lib/ai
 
-      - name: Catat version dokumen
-        if: github.event_name == 'repository_dispatch'
+  gate:
+    # Gate 1 untuk dokumen yang baru diunggah. Promosi hanya bila PASSED.
+    if: github.event_name == 'repository_dispatch'
+    needs: check
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ github.event.client_payload.version }}
+      MONGODB_URL: ${{ secrets.MONGODB_URL }}
+      MONGODB_DB_NAME: ${{ secrets.MONGODB_DB_NAME }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      EMBEDDING_PROVIDER: ${{ vars.EMBEDDING_PROVIDER }}
+      EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
+      RERANKER_ENABLED: ${{ vars.RERANKER_ENABLED }}
+      RERANKER_MODEL: ${{ vars.RERANKER_MODEL }}
+      MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
+      QUERYSET_VERSION: ${{ vars.QUERYSET_VERSION }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Periksa format version
+        run: |
+          [[ "$VERSION" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "version tidak valid"; exit 1; }
+
+      - name: Pool kueri dokumen baru
         env:
-          VERSION: ${{ github.event.client_payload.version }}
-        run: echo "doc-pipeline untuk version=$VERSION"
+          EVAL_INCLUDE_VERSION: ${{ github.event.client_payload.version }}
+        run: npm run eval:pool -- --doc-version "$VERSION"
+
+      - name: Gate 1
+        id: gate1
+        env:
+          EVAL_INCLUDE_VERSION: ${{ github.event.client_payload.version }}
+        run: npm run eval:gate -- --version "${QUERYSET_VERSION:-1}" --baseline eval/baseline.json --out gate-report.json
+
+      - name: Unggah laporan gerbang
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-report-${{ github.event.client_payload.version }}
+          path: gate-report.json
+          if-no-files-found: ignore
+
+      - name: Promosi ke production
+        if: steps.gate1.outcome == 'success'
+        run: npm run promote:staging -- --version "$VERSION"

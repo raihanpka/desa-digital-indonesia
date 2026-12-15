@@ -137,3 +137,15 @@ describe("OpenRouter client", () => {
     );
   });
 });
+
+describe("buildStatusMatch", () => {
+  const { buildStatusMatch } = require("./status");
+  it("menyembunyikan staging dan rejected secara default", () => {
+    expect(buildStatusMatch()).toEqual({ status: { $nin: ["staging", "rejected"] } });
+  });
+  it("menambahkan satu version untuk evaluasi gerbang", () => {
+    expect(buildStatusMatch("v1")).toEqual({
+      $or: [{ status: { $nin: ["staging", "rejected"] } }, { version: "v1" }],
+    });
+  });
+});

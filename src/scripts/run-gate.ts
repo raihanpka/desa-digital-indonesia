@@ -21,7 +21,7 @@ async function main() {
   const { scoreIR } = await import("../lib/eval/metrics");
   const { evaluateGate } = await import("../lib/eval/gate");
   const { verify } = await import("../lib/eval/queryset");
-  const { retrieveRanked } = await import("../lib/eval/retrieve");
+  const { retrieveRanked, retrieveDocRanked } = await import("../lib/eval/retrieve");
 
   const db = await connectToDatabase();
   const set: any = await db.collection("eval_query_sets").findOne({ version });
@@ -46,7 +46,44 @@ async function main() {
   if (baseline.sha256 !== set.sha256) { console.error("Skor acuan berasal dari himpunan lain"); process.exit(1); }
 
   const result = evaluateGate(baseline.scores, current);
-  const report = { version, sha256: set.sha256, queries: grounded.length, ...result };
+  const report: Record<string, unknown> = { version, sha256: set.sha256, queries: grounded.length, ...result };
+
+  // Pool dokumen baru: Recall@5 dicatat sebagai bukti cakupan, bukan syarat lolos.
+  const docVersion = process.env.EVAL_INCLUDE_VERSION;
+  if (docVersion) {
+    const pool: any = await db.collection("eval_query_sets").findOne({ kind: "pool", docVersion });
+    if (pool && verify(pool)) {
+      const { recallAtK } = await import("../lib/eval/metrics");
+      let sum = 0;
+      for (const q of pool.queries) sum += recallAtK(await retrieveDocRanked(q.query), new Set<string>(q.relevantSources), 5);
+      report.pool = { queries: pool.queries.length, "Recall@5": pool.queries.length ? sum / pool.queries.length : null };
+    }
+  }
+
+  // Catat ke MLflow bila server diset. Kegagalan pencatatan tidak mengubah keputusan gerbang.
+  if (process.env.MLFLOW_TRACKING_URI) {
+    try {
+      const { logRun } = await import("../lib/eval/mlflow");
+      const { loadAIConfig } = await import("../lib/ai/config");
+      const c = loadAIConfig();
+      const runId = await logRun(process.env.MLFLOW_TRACKING_URI, {
+        experiment: process.env.MLFLOW_EXPERIMENT || "gate-1",
+        runName: `gate1-v${version}-${result.status}`,
+        params: {
+          queryset_version: version, queryset_sha256: set.sha256, embedding_provider: c.embeddingProvider,
+          embedding_model: c.embeddingModel, reranker_enabled: c.rerankerEnabled, reranker_model: c.rerankerModel,
+          candidate_top_n: c.candidateTopN, final_top_k: c.finalTopK, max_drop: result.maxDrop, status: result.status,
+        },
+        metrics: {
+          ...Object.fromEntries(result.metrics.filter((m) => m.current !== null).map((m) => [m.name.replace("@", "_at_"), m.current as number])),
+          ...((report.pool as any)?.["Recall@5"] != null ? { pool_Recall_at_5: (report.pool as any)["Recall@5"] } : {}),
+        },
+      });
+      console.error(`[mlflow] run_id=${runId}`);
+    } catch (e) {
+      console.error("[mlflow] pencatatan dilewati:", (e as Error).message);
+    }
+  }
   if (arg("--out")) writeFileSync(arg("--out")!, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
   process.exit(result.status === "PASSED" ? 0 : 1);
