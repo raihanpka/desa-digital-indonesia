@@ -30,8 +30,12 @@ async function main() {
   if (!set) { console.error(`Himpunan versi ${version} tidak ada`); process.exit(1); }
   if (!verify(set)) { console.error("Hash himpunan tidak cocok. Isi berubah setelah dibekukan."); process.exit(1); }
 
+  // --limit n: contoh seimbang n/2 grounded dan n/2 unsupported, hanya untuk uji model. Bukan untuk keputusan gerbang.
+  const limit = parseInt(arg("--limit", "0")!, 10);
+  const pick = (type: string) => set.queries.filter((q: any) => q.type === type).slice(0, limit ? Math.ceil(limit / 2) : undefined);
+  const queries = limit ? [...pick("grounded"), ...pick("unsupported")] : set.queries;
   const g: string[] = [], u: string[] = [], rows: string[] = [];
-  for (const q of set.queries) {
+  for (const q of queries) {
     const contexts = await retrieveContexts(q.query, q.role);
     const answer = await generateAnswer(q.query, contexts);
     (q.type === "grounded" ? g : u).push(answer);
