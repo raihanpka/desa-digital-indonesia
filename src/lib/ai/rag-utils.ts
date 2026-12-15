@@ -7,7 +7,8 @@ import { connectToDatabase } from "@/lib/db/mongodb";
 import { loadAIConfig } from "./config";
 import { embedWithOpenRouter, rerankWithOpenRouter, Usage } from "./openrouter";
 import { selectTopK } from "./rerank";
-import { HIDDEN_DOC_STATUSES } from "./status";
+import { embedMock, rerankMock } from "./mock";
+import { buildStatusMatch } from "./status";
 
 // Konfigurasi via environment variables
 const VECTOR_SCORE_THRESHOLD = parseFloat(
@@ -40,7 +41,7 @@ export type SearchResult = {
 // Role permission matrix
 // Mendefinisikan dengan jelas apa yang boleh diakses tiap role.
 
-const ROLE_ALLOWED_COLLECTIONS: Record<UserRole, string[]> = {
+export const ROLE_ALLOWED_COLLECTIONS: Record<UserRole, string[]> = {
   admin: ["innovations", "villages", "innovators", "claimInnovations"],
   kementerian: ["innovations", "villages", "innovators"],
   innovator: ["innovations", "villages", "innovators"],
@@ -105,6 +106,7 @@ export function normalizeRole(role: string): UserRole {
 
 export async function generateEmbeddings(text: string): Promise<number[]> {
   const config = loadAIConfig();
+  if (config.embeddingProvider === "mock") return embedMock(text);
   if (config.embeddingProvider === "openrouter") {
     const { vector } = await embedWithOpenRouter(text, config);
     return vector;
@@ -271,6 +273,30 @@ function logUsage(stage: string, usage: Usage) {
   );
 }
 
+// Reranker sesuai konfigurasi. Mengembalikan null bila nonaktif atau gagal,
+// sehingga pemanggil memakai urutan ANN.
+async function rerankCandidates(
+  query: string,
+  candidates: any[],
+  config: ReturnType<typeof loadAIConfig>,
+  label: string
+): Promise<{ index: number; score: number }[] | null> {
+  if (!config.rerankerEnabled || candidates.length === 0) return null;
+  const texts = candidates.map((r) => String(r.content ?? r.text ?? JSON.stringify(r)));
+  try {
+    if (config.rerankerProvider === "mock") {
+      return rerankMock(query, texts, config.finalTopK);
+    }
+    const rr = await rerankWithOpenRouter(query, texts, config.finalTopK, config);
+    logUsage(label, rr.usage);
+    return rr.results;
+  } catch (rerankError) {
+    // Gagal rerank tidak boleh mengosongkan konteks; pakai urutan ANN.
+    console.error(`[${label}] rerank gagal, pakai urutan ANN:`, rerankError);
+    return null;
+  }
+}
+
 export async function searchDocEmbeddings(query: string): Promise<any[]> {
   if (!query) return [];
 
@@ -295,7 +321,7 @@ export async function searchDocEmbeddings(query: string): Promise<any[]> {
         },
         {
           // Dokumen lama tanpa field status ikut lolos ($nin tidak memfilter field yang hilang).
-          $match: { status: { $nin: HIDDEN_DOC_STATUSES } },
+          $match: buildStatusMatch(process.env.EVAL_INCLUDE_VERSION),
         },
         {
           $project: {
@@ -309,22 +335,7 @@ export async function searchDocEmbeddings(query: string): Promise<any[]> {
     const valid = candidates.filter((r) => r.score > VECTOR_SCORE_THRESHOLD);
 
     // Tahap 2: reranker menentukan K potongan (FINAL_TOP_K) untuk generator.
-    let rerankResults: { index: number; score: number }[] | null = null;
-    if (config.rerankerEnabled && valid.length > 0) {
-      try {
-        const rr = await rerankWithOpenRouter(
-          query,
-          valid.map((r) => String(r.content ?? r.text ?? JSON.stringify(r))),
-          config.finalTopK,
-          config
-        );
-        logUsage("rerank", rr.usage);
-        rerankResults = rr.results;
-      } catch (rerankError) {
-        // Gagal rerank tidak boleh mengosongkan konteks; pakai urutan ANN.
-        console.error("[searchDocEmbeddings] rerank gagal, pakai urutan ANN:", rerankError);
-      }
-    }
+    const rerankResults = await rerankCandidates(query, valid, config, "rerank-doc");
 
     const selected = selectTopK(valid, rerankResults, config.finalTopK);
     console.log(
@@ -348,6 +359,7 @@ export async function searchDatabaseEmbeddings(
 
   try {
     const db = await connectToDatabase();
+    const config = loadAIConfig();
     const queryVector = await generateEmbeddings(query);
     const collectionFilter = buildCollectionFilter(intent, role);
 
@@ -371,8 +383,8 @@ export async function searchDatabaseEmbeddings(
             index: "vector_index_db",
             path: "embedding_vector",
             queryVector,
-            numCandidates: 50,
-            limit: 5,
+            numCandidates: Math.max(50, config.candidateTopN * 5),
+            limit: config.candidateTopN,
             filter: {
               source_collection: { $in: collectionFilter },
             },
@@ -387,9 +399,13 @@ export async function searchDatabaseEmbeddings(
       ])
       .toArray();
 
-    const validVectorResults = vectorResults.filter(
+    // Tahap 2 pada data KMS: reranker memilih K dari N kandidat ANN.
+    // Tanpa reranker, K teratas urutan ANN (perilaku baseline).
+    const annValid = vectorResults.filter(
       (r) => r.score > VECTOR_SCORE_THRESHOLD
     );
+    const rerankResults = await rerankCandidates(query, annValid, config, "rerank-db");
+    const validVectorResults = selectTopK(annValid, rerankResults, config.finalTopK);
 
     // 2. Exact Match Search (Hybrid Fallback)
     // Berguna untuk keyword spesifik (seperti nama desa "Soge") yang mungkin

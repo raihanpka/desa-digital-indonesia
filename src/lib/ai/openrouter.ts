@@ -97,3 +97,21 @@ export async function rerankWithOpenRouter(
     ) as RerankItem[];
   return { results, usage: toUsage(data?.usage) };
 }
+
+// Chat completion OpenRouter (format OpenAI). Belum diverifikasi dengan panggilan nyata.
+export async function chatWithOpenRouter(
+  model: string,
+  messages: { role: "system" | "user" | "assistant"; content: string }[],
+  config: AIConfig
+): Promise<{ text: string; usage: Usage }> {
+  const key = requireKey(config);
+  const data = await postJson(
+    `${config.openrouterBaseUrl}/chat/completions`,
+    key,
+    { model, messages, temperature: 0 },
+    config.timeoutMs
+  );
+  const text: string | undefined = data?.choices?.[0]?.message?.content;
+  if (!text) throw new Error("Jawaban kosong dari OpenRouter");
+  return { text, usage: toUsage(data?.usage) };
+}

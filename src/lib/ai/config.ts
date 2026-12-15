@@ -3,12 +3,14 @@
 // Baseline dan Two-Stage memakai modul ini; hanya nilai env yang berbeda.
 // ==================================================================
 
-export type EmbeddingProvider = "ollama" | "openrouter";
+export type EmbeddingProvider = "ollama" | "openrouter" | "mock";
+export type RerankerProvider = "openrouter" | "mock";
 
 export type AIConfig = {
   embeddingProvider: EmbeddingProvider;
   embeddingModel: string;
   rerankerModel: string;
+  rerankerProvider: RerankerProvider;
   rerankerEnabled: boolean;
   candidateTopN: number;
   finalTopK: number;
@@ -27,8 +29,12 @@ export function loadAIConfig(env: NodeJS.ProcessEnv = process.env): AIConfig {
   // Default ollama: vektor di doc_embeddings masih dari mxbai. Pindah ke openrouter
   // hanya lewat env eksplisit setelah embedding ulang.
   const provider = (env.EMBEDDING_PROVIDER || "ollama").toLowerCase();
-  if (provider !== "ollama" && provider !== "openrouter") {
+  if (provider !== "ollama" && provider !== "openrouter" && provider !== "mock") {
     throw new Error(`EMBEDDING_PROVIDER tidak dikenal: ${provider}`);
+  }
+  const rerankerProvider = (env.RERANKER_PROVIDER || "openrouter").toLowerCase();
+  if (rerankerProvider !== "openrouter" && rerankerProvider !== "mock") {
+    throw new Error(`RERANKER_PROVIDER tidak dikenal: ${rerankerProvider}`);
   }
 
   const config: AIConfig = {
@@ -39,6 +45,7 @@ export function loadAIConfig(env: NodeJS.ProcessEnv = process.env): AIConfig {
         ? "voyageai/voyage-4-lite"
         : env.OLLAMA_EMBED_MODEL || "mxbai-embed-large:latest"),
     rerankerModel: env.RERANKER_MODEL || "voyageai/rerank-3-lite",
+    rerankerProvider,
     // Mati secara default sampai endpoint rerank OpenRouter diverifikasi.
     rerankerEnabled: env.RERANKER_ENABLED === "true",
     candidateTopN: readInt(env.CANDIDATE_TOP_N, 20),
